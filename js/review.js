@@ -289,10 +289,19 @@
         ei: d.ei, game: r.game, cards: d.heroCards, street: d.streetLabel || d.street, you: d.actualLabel,
         solver: solverUp ? d.advice.action || '' : '', strategy: solverUp ? d.advice.strategy || '' : '',
         grade: solverUp ? d.grade : 'none', why: solverUp ? d.why : SOLVER_GONE,
+        p: solverUp ? share(d) : null,
         mw: !!(solverUp && d.advice.perVillain && d.advice.perVillain.length > 1),
         x: xrayOf(xs[k]),
       })),
     };
+  }
+  /* how often the solver makes the play you made, kept so a blunder can be told from a mistake */
+  const share = d => { const p = PSSolver.shareOf(d); return p == null ? null : +p.toFixed(3); };
+  /* the saved grade rows for one hand, or null */
+  async function stored(h) {
+    if (!h || !h.tourney) return null;
+    const e = (await loadScore(h.tourney)).hands[h.id];
+    return e && e.d ? e.d : null;
   }
   /* a hand graded before the X-ray grade existed: add it, the solver part untouched */
   function addXray(e, r, who) {
@@ -559,5 +568,5 @@
     return R;
   }
 
-  global.PSReview = { analyze, summary, render, openIn, syncBack, goBack };
+  global.PSReview = { analyze, summary, render, openIn, syncBack, goBack, stored };
 })(typeof window !== 'undefined' ? window : globalThis);

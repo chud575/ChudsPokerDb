@@ -6,6 +6,11 @@
    solver supports, it shows the advice for the decision you are about to
    make (and, once you have made it, how it compares).  Multiway stud pots
    get one heads-up answer per villain, the other villains' cards dead.
+
+   And the grade marks in the Action log: each of your decisions is tagged
+   correct, incorrect or blunder (a play the solver makes under 5% of the
+   time), from the live answers when they are in and otherwise from the
+   tournament scorecard, plus the X-ray verdict when everyone still in showed.
    =========================================================================== */
 (function (global) {
   'use strict';
@@ -101,7 +106,7 @@
   function rowsFor(h) {
     if (cache.has(h.id)) return cache.get(h.id);
     const job = PSSolver.assess(h, PSApp.stepsOf(), PSApp.heroName ? PSApp.heroName() : h.hero)
-      .then(rows => { cache.set(h.id, rows); return rows; })
+      .then(rows => { cache.set(h.id, rows); markLog(); return rows; })
       .catch(e => { cache.delete(h.id); throw e; });
     cache.set(h.id, job);
     return job;
@@ -262,6 +267,81 @@
     else b.appendChild(el('div', 'svVil', (a.action || '') + (a.strategy ? '  ' + a.strategy : '') + (a.model ? '  [' + a.model + ']' : '')));
   }
 
+  /* ---------- grade marks in the Action log ---------- */
+  const BLUNDER = 0.05;
+  const spotsOf = new Map();      // hand id → { spots, xray } worked out here, no solver needed
+  const saved = new Map();        // hand id → the scorecard's rows, null, or a pending promise
+  const TAG = {
+    correct: ['ok', '✓ correct'], incorrect: ['bad', '✗ incorrect'], blunder: ['blunder', '‼ blunder'],
+    split: ['mid', '½ split'], none: ['none', '· not graded'],
+  };
+  function local(h, who) {
+    let o = spotsOf.get(h.id);
+    if (o && o.who === who) return o;
+    o = { who: who, spots: [], xray: [] };
+    try {
+      if (PSSolver.support(h.game.key)) {
+        const steps = PSApp.stepsOf();
+        o.spots = PSSolver.spots(h, steps, who);
+        if (global.PSXray) o.xray = PSXray.grade(h, steps, who, o.spots);
+      }
+    } catch (e) { console.warn('log grades', e); }
+    spotsOf.set(h.id, o);
+    return o;
+  }
+  function wantSaved(h) {
+    if (saved.has(h.id) || !global.PSReview || !PSReview.stored) return;
+    saved.set(h.id, PSReview.stored(h).then(d => { saved.set(h.id, d); markLog(); }, () => saved.set(h.id, null)));
+  }
+  function gradeWord(g, p) { return g === 'incorrect' && p != null && p < BLUNDER ? 'blunder' : g; }
+
+  function markLog() {
+    const h = PSApp.hand(), pane = $('#paneLog');
+    if (!h || !pane) return;
+    const who = PSApp.heroName ? PSApp.heroName() : h.hero;
+    if (!who) return;
+    const o = local(h, who);
+    if (!o.spots.length) return;
+    wantSaved(h);
+    const live = cache.get(h.id), liveRows = live && !live.then ? live : null;
+    const old = saved.get(h.id), oldRows = old && !old.then ? old : null;
+    o.spots.forEach((sp, k) => {
+      const lr = liveRows && liveRows.find(r => r.ei === sp.ei);
+      const sr = oldRows && oldRows.find(r => r.ei === sp.ei);
+      let g = null, why = '', said = '', p = null;
+      if (lr) { g = lr.grade; why = lr.why || ''; said = [lr.advice.action, lr.advice.strategy].filter(Boolean).join(' · '); p = PSSolver.shareOf(lr); }
+      else if (sr && sr.why !== 'solver error') { g = sr.grade; why = sr.why || ''; said = [sr.solver, sr.strategy].filter(Boolean).join(' · '); p = sr.p != null ? sr.p : null; }
+      const x = o.xray[k];
+      if (!g && !(x && x.grade !== 'none')) return;
+      const word = g ? gradeWord(g, p) : null;
+      const lines = [...pane.querySelectorAll('.logline[data-step="' + sp.step + '"]')];
+      const line = lines.find(l => l.textContent.startsWith(who + ':')) || lines[lines.length - 1];
+      if (!line) return;
+      const key = (word || '-') + '|' + (x ? x.grade : '-');
+      if (line.dataset.g === key) return;
+      line.dataset.g = key;
+      line.querySelectorAll('.lgTag').forEach(t => t.remove());
+      line.classList.remove('g-ok', 'g-bad', 'g-blunder', 'g-mid', 'g-none');
+      const tip = [];
+      if (word) {
+        const t = TAG[word] || TAG.none;
+        line.classList.add('g-' + t[0]);
+        line.appendChild(el('span', 'lgTag ' + t[0], t[1]));
+        if (word === 'none') tip.push('Solver: not graded — ' + (why || 'no answer'));
+        else {
+          tip.push('Solver: ' + word + (said ? ' — it says ' + said : ''));
+          if (p != null) tip.push('It makes your play ' + pc(p) + ' of the time' + (word === 'blunder' ? ' (under 5%: a blunder)' : ''));
+        }
+      }
+      if (x && x.grade !== 'none') {
+        line.appendChild(el('span', 'lgTag x ' + (x.grade === 'correct' ? 'ok' : 'bad'), 'X-ray ' + (x.grade === 'correct' ? '✓' : '✗')));
+        tip.push('X-ray: ' + x.grade + ' — equity ' + pc(x.eq) + ' against their actual cards; best play ' + x.bestLabel +
+          (x.price ? ' · price ' + pc(x.price) : '') + ' · fair share ' + pc(x.fair));
+      }
+      line.title = tip.join('\n');
+    });
+  }
+
   function init() {
     build();
     PSApp.onRender(() => {
@@ -270,6 +350,7 @@
       if (lastHand && h.id !== lastHand) { last = null; lastHand = null; const b = $('#svBody'); if (b) b.innerHTML = ''; }
       refreshHeader();
       band();
+      markLog();
     });
   }
 

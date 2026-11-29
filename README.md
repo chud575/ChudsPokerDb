@@ -428,6 +428,14 @@ once when the hand opens and kept. Turn it off with the checkbox on the Solver t
 limit only, so on a No Limit or Pot Limit hand the band says that instead of giving advice, and the
 tournament scorecard leaves those hands ungraded.
 
+**Grades in the Action log.** Each of your decisions in the Action log is tagged ✓ correct,
+✗ incorrect, ‼ blunder (a play the solver makes under 5% of the time) or ½ split (multiway: it fits
+some reads, not others), with a coloured bar down the side; spots the solver has no answer for say
+"not graded". The grade comes from the band's answers when they are in, otherwise from the
+tournament scorecard, so a graded tournament shows its marks with the solver off. A second tag gives
+the X-ray verdict where everyone still in showed. Hover a tagged line for what the solver said, how
+often it makes your play, and the X-ray equity.
+
 What it covers:
 
 * **Razz, Stud Hi, Stud Hi/Lo** — the stud solvers are heads-up, so a **multiway** pot is read one

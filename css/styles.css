@@ -237,6 +237,20 @@ body.twocolor .card.d{color:#d1273b} body.twocolor .card.c{color:#15181d}
 .logline.done{color:#cbd6e4}
 .logline.cur{background:#2a3a52;color:#fff}
 .logline.street{color:#7fd0ff;margin-top:4px}
+/* grade marks on your decisions */
+.logline.g-ok{box-shadow:inset 3px 0 0 #4cc38a}
+.logline.g-bad{box-shadow:inset 3px 0 0 #e0a43c}
+.logline.g-blunder{box-shadow:inset 3px 0 0 #ff5d5d;background:rgba(255,93,93,.10)}
+.logline.g-mid{box-shadow:inset 3px 0 0 #c9b458}
+.logline.g-none{box-shadow:inset 3px 0 0 #4a5568}
+.logline.cur.g-blunder{background:#4a2a35}
+.lgTag{display:inline-block;margin-left:8px;padding:0 6px;border-radius:9px;font:600 10.5px/1.6 -apple-system,system-ui,sans-serif;vertical-align:1px;white-space:nowrap}
+.lgTag.ok{background:rgba(76,195,138,.16);color:#6fdca6}
+.lgTag.bad{background:rgba(224,164,60,.16);color:#f0bd62}
+.lgTag.blunder{background:rgba(255,93,93,.2);color:#ff8585}
+.lgTag.mid{background:rgba(201,180,88,.16);color:#dccb7a}
+.lgTag.none{background:rgba(120,135,160,.14);color:#8b9ab0;font-weight:500}
+.lgTag.x{margin-left:4px;font-weight:500;opacity:.85}
 .infoTable{width:100%;border-collapse:collapse}
 .infoTable td{padding:2px 4px;border-bottom:1px solid #1e2530;vertical-align:top}
 .infoTable td:first-child{color:var(--dim2);white-space:nowrap;width:96px}
