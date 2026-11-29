@@ -828,6 +828,17 @@ body.twocolor .cd.su-c{color:#e6ebf2}
 .rvScore tr.street td:first-child{padding-left:14px}
 .rvBad{margin:6px 0 10px}
 .rvBad summary{cursor:pointer;font-size:12.5px;padding:4px 0}
+.rvTwin{gap:18px;align-items:stretch}
+.rvGrp{display:flex;flex-direction:column;gap:2px}
+.rvGrpT{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--dim2)}
+.rvGrp.xray{padding-left:14px;border-left:1px solid var(--line)}
+.rvGrp .trKpis{margin:2px 0 0}
+.rvScore th.xcol,.rvScore td.xcol{border-left:1px solid var(--line)}
+.rvScore thead tr:first-child th{text-align:center;color:var(--fg);font-weight:600}
+.rvBtns{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+.rvTbl td.why small{font-size:11.5px}
+.warnNote{color:#e6d38a}
+.rvTbl tr.rvFlash td{background:rgba(57,135,229,.28);transition:background .4s}
 
 /* ---------- draw performance ---------- */
 body.view-draws #viewDraws{display:flex;flex-direction:column;height:calc(var(--vh) - var(--chrome))}

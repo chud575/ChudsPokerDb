@@ -161,11 +161,14 @@
     return w;
   }
 
-  async function openIn(tid, id) {
+  /* into the replayer at one hand of this tournament; ◂ Review brings you back to where you clicked */
+  async function openIn(tid, id, from) {
+    back = { tid: tid, id: id, list: from ? from.list : null, ei: from ? from.ei : null, scroll: false };
     const now = PSApp.loaded();
     if (!(now.tourneys.length === 1 && now.tourneys[0] === tid)) { if (!(await PSHome.openTourney(tid))) return; }
     else PSHome.show('replayer');
     PSApp.openById(id);
+    syncBack();
   }
 
   function list(box, title, rows, tid, max) {
@@ -236,102 +239,261 @@
     box.appendChild(wrap);
   }
 
-  /* ---------- solver scorecard: every decision in the tournament, graded ---------- */
+  /* ---------- solver scorecard: every decision in the tournament, graded ----------
+     Two grades for each decision, side by side:
+       solver   the HORSE+ solver's read of what you could see (solver.js)
+       X-ray    your equity against the cards they turned out to hold (xray.js)
+     Saved hand by hand as the run goes, so a run that stops — the solver drops an
+     answer, the page is left — keeps everything it finished, and the next run asks
+     only for the hands still missing. */
   const SCORE_V = 7, scoreKey = tid => 'solverScore.' + tid;
+  // v1 graded under the old draw brains; they differ only after the last draw.  Before v3, Hold'em came from
+  // time-limited solves.  Before v4, the draw brains had not re-solved the betting with one draw left onwards
+  const DRAWN = ['2-7 Triple Draw', 'A-5 Triple Draw', 'Badugi'], STUDS = ['Razz', 'Stud Hi', 'Stud Hi/Lo'];
+  const oldRow = (v, d) => v === 1 && /^After 3rd/.test(d.street) || d.grade !== 'none'
+    && (v < 3 && d.game === "Hold'em" || v < 4 && DRAWN.includes(d.game)
+      || v < 5 && d.game === 'A-5 Triple Draw'
+      || v < 6 && (d.game === '2-7 Triple Draw' || d.game === 'Badugi')
+      // before v7 multiway stud came from the old Deduction Engine; old cards don't say which were multiway
+      || v < 7 && STUDS.includes(d.game));
+  const SOLVER_GONE = 'solver error';
+
+  /* saved: { fmt: 2, at, hands: { handId: { v, xv, d: [row] } } }; a row's x is its X-ray grade.
+     The first format kept one list for the whole tournament and was only saved when complete. */
+  function upgrade(saved) {
+    if (!saved) return { fmt: 2, at: 0, hands: {} };
+    if (saved.fmt === 2) return saved;
+    const hands = {};
+    (saved.d || []).forEach(d => { (hands[d.id] = hands[d.id] || { v: saved.v, xv: 0, d: [] }).d.push(d); });
+    return { fmt: 2, at: saved.at || 0, hands: hands };
+  }
+  /* what a hand still needs: 'solver' (grade it), 'xray' (only the X-ray grade is missing) or '' */
+  function needs(e) {
+    if (!e || !e.d) return 'solver';
+    if (e.d.some(d => d.why === SOLVER_GONE)) return 'solver';
+    if (e.v !== SCORE_V && e.d.some(d => oldRow(e.v, d))) return 'solver';
+    if (e.xv !== PSXray.VER || e.d.some(d => !d.x)) return 'xray';
+    return '';
+  }
+  const gradable = R => R.rows.filter(r => r.h.hero === R.who && PSSolver.support(r.h.game.key));
+  const xrayOf = x => x ? { grade: x.grade, why: x.why, eq: x.eq, best: x.best, label: x.bestLabel, price: x.price, fair: x.fair } : null;
+
+  /* one hand, both grades.  solverUp false: the solver part is left for later, the X-ray part done now */
+  async function gradeHand(r, who, solverUp) {
+    const h = r.h, steps = PSEngine.build(h);
+    const list = solverUp ? await PSSolver.assess(h, steps, who) : PSSolver.spots(h, steps, who);
+    const xs = global.PSXray ? PSXray.grade(h, steps, who, list) : [];
+    return {
+      v: SCORE_V, xv: global.PSXray ? PSXray.VER : 0,
+      d: list.map((d, k) => ({
+        ei: d.ei, game: r.game, cards: d.heroCards, street: d.streetLabel || d.street, you: d.actualLabel,
+        solver: solverUp ? d.advice.action || '' : '', strategy: solverUp ? d.advice.strategy || '' : '',
+        grade: solverUp ? d.grade : 'none', why: solverUp ? d.why : SOLVER_GONE,
+        mw: !!(solverUp && d.advice.perVillain && d.advice.perVillain.length > 1),
+        x: xrayOf(xs[k]),
+      })),
+    };
+  }
+  /* a hand graded before the X-ray grade existed: add it, the solver part untouched */
+  function addXray(e, r, who) {
+    const h = r.h, steps = PSEngine.build(h), list = PSSolver.spots(h, steps, who);
+    if (list.length !== e.d.length) return false;
+    const xs = PSXray.grade(h, steps, who, list);
+    e.d.forEach((d, k) => { d.ei = list[k].ei; d.x = xrayOf(xs[k]); });
+    e.xv = PSXray.VER;
+    return true;
+  }
+
+  async function loadScore(tid) { return upgrade(await PSDB.getMeta(scoreKey(tid)).catch(() => null)); }
+  async function saveScore(tid, saved) {
+    saved.at = Date.now();
+    try { await PSDB.setMeta(scoreKey(tid), saved); } catch (e) { console.warn('solver score', e); }
+  }
+
+  /* all: regrade every hand (each old grade stands until its new one is in); otherwise only what is missing */
+  async function solverPass(box, R, tid, all) {
+    const can = gradable(R), who = R.who;
+    const saved = await loadScore(tid);
+    const todo = can.filter(r => all || needs(saved.hands[r.id]));
+    box.innerHTML = '';
+    const out = el('div');
+    box.appendChild(out);
+    out.textContent = 'asking the solver…';
+    // the solver is only needed for limit hands that still want its grade
+    const ask = todo.filter(r => (all || needs(saved.hands[r.id]) === 'solver') && !PSSolver.limitOnly(r.h.game.betting));
+    let solverUp = true, down = '';
+    if (ask.length) {
+      const ping = await PSSolver.ping();
+      if (!ping.ok) { solverUp = false; down = 'The HORSE+ solver is not answering at ' + PSSolver.url() + ' (' + ping.why + '), so only the X-ray grade was added. Start it, or set its address on the replayer’s Solver tab, then press Finish grading.'; }
+    }
+    for (let k = 0; k < todo.length; k++) {
+      const r = todo[k], had = saved.hands[r.id];
+      out.textContent = 'grading… hand ' + (k + 1) + ' of ' + todo.length + ' · each hand is saved as it finishes';
+      try {
+        if (!all && needs(had) === 'xray' && addXray(had, r, who)) { await saveScore(tid, saved); continue; }
+        const e = await gradeHand(r, who, solverUp);
+        // never trade a complete old grade for a new one the solver dropped out of
+        const gone = e.d.some(d => d.why === SOLVER_GONE);
+        if (gone && had && !had.d.some(d => d.why === SOLVER_GONE)) { if (needs(had) === 'xray') addXray(had, r, who); }
+        else saved.hands[r.id] = e;
+        await saveScore(tid, saved);
+      } catch (e) { console.warn('grade', r.id, e); }
+    }
+    renderScore(box, saved, R, tid);
+    if (down) box.insertBefore(el('div', 'dim trNote', down), box.firstChild);
+  }
+
   const count = list => {
     const c = { correct: 0, incorrect: 0, split: 0, none: 0 };
-    list.forEach(d => c[d.grade]++);
+    list.forEach(g => c[g]++);
     c.graded = c.correct + c.incorrect + c.split;
     return c;
   };
+  const sG = d => d.grade, xG = d => d.x ? d.x.grade : 'none';
 
   function scoreRow(t, label, list, cls, showSplit) {
-    const c = count(list), tr = t.insertRow();
+    const s = count(list.map(sG)), x = count(list.map(xG)), tr = t.insertRow();
     if (cls) tr.className = cls;
-    [label.replace(/ Street.*/, ''), c.correct, c.incorrect, c.split, c.graded ? pc(c.correct / c.graded) : '—', c.none]
-      .filter((v, i) => i !== 3 || showSplit).forEach(v => { tr.insertCell().textContent = v; });
+    [label.replace(/ Street.*/, ''), s.correct, s.incorrect, s.split, s.graded ? pc(s.correct / s.graded) : '—', s.none,
+      x.correct, x.incorrect, x.graded ? pc(x.correct / x.graded) : '—', x.none]
+      .filter((v, i) => i !== 3 || showSplit).forEach((v, i) => { const c = tr.insertCell(); c.textContent = v; if (i === (showSplit ? 6 : 5)) c.className = 'xcol'; });
   }
 
-  function renderScore(box, saved, tid) {
-    const ds = saved.d, c = count(ds);
-    const k = el('div', 'trKpis');
-    const kpi = (v, label, cl) => { const d = el('div', 'kpi ' + (cl || '')); d.appendChild(el('b', null, String(v))); d.appendChild(el('small', null, label)); k.appendChild(d); };
-    kpi(c.correct, 'correct', 'up');
-    kpi(c.incorrect, 'incorrect', 'dn');
-    if (c.split) kpi(c.split, 'depends on the villain');
-    if (c.graded) kpi(pc(c.correct / c.graded), 'score');
-    kpi(c.none, 'not graded');
-    box.appendChild(k);
-    box.appendChild(el('div', 'dim trNote', ds.length + ' decisions in all. Correct means the solver’s top play, or a play it makes at least 25% of the time. ' +
-      'It judges what you could see, not how the cards fell, and it knows nothing of stack depth, payouts or bounties.' +
-      (c.split ? ' “Depends on the villain” is a multiway stud spot where your play fit the heads-up read against some opponents but not others.' : '')));
+  function xText(x) {
+    if (!x) return '—';
+    if (x.grade === 'none') return '— ' + x.why;
+    return (x.grade === 'correct' ? '✓ ' : '✗ ') + pc(x.eq) + ' against their cards · X-ray says ' + x.label;
+  }
 
-    if (c.graded) {
+  /* a list of decisions, each opening its hand */
+  function decTable(det, rows, tid, key, cells) {
+    const t = el('table', 'tbl stats rvTbl');
+    const hr = t.createTHead().insertRow();
+    ['Hand', 'Game', 'Cards', '', 'Hand result'].forEach(x => { const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+    rows.forEach(({ d, r }) => {
+      const tr = t.insertRow();
+      tr.dataset.back = key + '|' + d.id + '|' + d.ei;
+      tr.insertCell().textContent = '#' + r.i;
+      tr.insertCell().textContent = d.game;
+      tr.insertCell().appendChild(cardsEl(d.cards));
+      const w = tr.insertCell(); w.className = 'why';
+      cells(d).forEach((s, i) => { if (i) w.appendChild(el('br')); w.appendChild(el(i ? 'small' : 'span', i ? 'dim' : null, s)); });
+      const nc = tr.insertCell(); nc.textContent = sgn(r.net) + ' BB'; nc.className = r.net > 0 ? 'up' : r.net < 0 ? 'dn' : '';
+      tr.style.cursor = 'pointer'; tr.onclick = () => openIn(tid, d.id, { list: key, ei: d.ei });
+    });
+    det.appendChild(t);
+  }
+
+  function renderScore(box, saved, R, tid) {
+    const can = gradable(R);
+    const ds = [], left = [];
+    can.forEach(r => {
+      const e = saved.hands[r.id];
+      if (!e || !e.d) { left.push(r); return; }
+      if (e.d.some(d => d.why === SOLVER_GONE)) left.push(r);
+      e.d.forEach(d => ds.push(Object.assign({}, d, { id: r.id, game: d.game || r.game, _r: r })));
+    });
+    if (!ds.length && !left.length) { box.appendChild(el('div', 'dim trNote', 'No decisions of yours in the games the solver plays.')); return; }
+    const s = count(ds.map(sG)), x = count(ds.map(xG));
+    const both = ds.filter(d => d.grade !== 'none' && d.x && d.x.grade !== 'none');
+    const sOnBoth = count(both.map(sG));
+
+    const k = el('div', 'trKpis rvTwin');
+    const group = (title, cl) => { const g = el('div', 'rvGrp ' + (cl || '')); g.appendChild(el('div', 'rvGrpT', title)); const row = el('div', 'trKpis'); g.appendChild(row); k.appendChild(g); return row; };
+    const kpi = (row, v, label, cl, tip) => { const d = el('div', 'kpi ' + (cl || '')); d.appendChild(el('b', null, String(v))); d.appendChild(el('small', null, label)); if (tip) d.title = tip; row.appendChild(d); };
+    const g1 = group('Solver — what you could see');
+    kpi(g1, s.graded ? pc(s.correct / s.graded) : '—', 'score');
+    kpi(g1, s.correct, 'correct', 'up');
+    kpi(g1, s.incorrect, 'incorrect', 'dn');
+    if (s.split) kpi(g1, s.split, 'depends on the villain');
+    kpi(g1, s.none, 'not graded');
+    const g2 = group('X-ray — against the cards they held', 'xray');
+    kpi(g2, x.graded ? pc(x.correct / x.graded) : '—', 'score');
+    kpi(g2, x.correct, 'correct', 'up');
+    kpi(g2, x.incorrect, 'incorrect', 'dn');
+    kpi(g2, x.none, 'not graded');
+    if (both.length) kpi(g2, sOnBoth.graded ? pc(sOnBoth.correct / sOnBoth.graded) : '—', 'solver score, same ' + both.length, '',
+      'The solver’s score on just the decisions X-ray could grade, for a like-for-like comparison');
+    box.appendChild(k);
+    if (left.length) box.appendChild(el('div', 'trNote warnNote', left.length + ' hand' + (left.length === 1 ? '' : 's') + ' still to grade' +
+      (ds.some(d => d.why === SOLVER_GONE) ? ' — the solver dropped some answers' : '') + '. Everything else is saved; Finish grading asks only for these.'));
+    box.appendChild(el('div', 'dim trNote', ds.length + ' decisions. Solver: correct means its top play, or a play it makes at least 25% of the time; it judges what you could see, not how the cards fell. ' +
+      'X-ray: your equity against the hands they actually held, wherever every opponent still in showed down — call when it beats the price, bet or raise when it beats your fair share, fold otherwise (two points of leeway). ' +
+      'Neither knows stack depth, payouts or bounties.' +
+      (s.split ? ' “Depends on the villain” is a multiway stud spot where your play fit the heads-up read against some opponents but not others.' : '')));
+
+    if (s.graded || x.graded) {
       const t = el('table', 'tbl stats rvScore');
-      const hr = t.createTHead().insertRow();
-      ['', 'Correct', 'Incorrect', 'Depends', 'Score', 'Not graded'].filter(x => x !== 'Depends' || c.split).forEach(x => { const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+      const h0 = t.createTHead().insertRow(), hr = t.tHead.insertRow();
+      const th = (row, txt, span, cl) => { const c = document.createElement('th'); c.textContent = txt; if (span) c.colSpan = span; if (cl) c.className = cl; row.appendChild(c); };
+      th(h0, ''); th(h0, 'Solver', s.split ? 5 : 4); th(h0, 'X-ray', 4, 'xcol');
+      ['', 'Correct', 'Incorrect', 'Depends', 'Score', 'Not graded', 'Correct', 'Incorrect', 'Score', 'Not graded']
+        .filter((v, i) => i !== 3 || s.split).forEach((v, i) => th(hr, v, 0, i === (s.split ? 6 : 5) ? 'xcol' : ''));
       const games = [...new Set(ds.map(d => d.game))];
       games.forEach(g => {
         const mine = ds.filter(d => d.game === g);
-        if (games.length > 1) scoreRow(t, g, mine, 'game', c.split);
-        [...new Set(mine.map(d => d.street))].forEach(st => scoreRow(t, st, mine.filter(d => d.street === st), 'street', c.split));
+        if (games.length > 1) scoreRow(t, g, mine, 'game', s.split);
+        [...new Set(mine.map(d => d.street))].forEach(st => scoreRow(t, st, mine.filter(d => d.street === st), 'street', s.split));
       });
       box.appendChild(t);
     }
 
-    const whys = {};
-    ds.forEach(d => { if (d.grade === 'none') whys[d.why] = (whys[d.why] || 0) + 1; });
-    const reasons = Object.keys(whys).sort((a, b) => whys[b] - whys[a]);
-    if (reasons.length) box.appendChild(el('div', 'dim trNote', 'Not graded: ' + reasons.map(w => whys[w] + ' — ' + w).join('; ') + '.'));
+    const why = (list, f) => {
+      const w = {};
+      list.forEach(d => { const y = f(d); if (y) w[y] = (w[y] || 0) + 1; });
+      return Object.keys(w).sort((a, b) => w[b] - w[a]).map(y => w[y] + ' — ' + y).join('; ');
+    };
+    const sw = why(ds.filter(d => d.grade === 'none'), d => d.why), xw = why(ds.filter(d => !d.x || d.x.grade === 'none'), d => d.x ? d.x.why : 'X-ray not run');
+    if (sw) box.appendChild(el('div', 'dim trNote', 'Solver not graded: ' + sw + '.'));
+    if (xw) box.appendChild(el('div', 'dim trNote', 'X-ray not graded: ' + xw + '.'));
 
-    const bad = ds.filter(d => d.grade === 'incorrect' || d.grade === 'split');
-    if (!bad.length) return;
-    const det = el('details', 'rvBad');
-    det.appendChild(el('summary', null, 'Decisions to review (' + bad.length + ')'));
-    const t = el('table', 'tbl stats rvTbl');
-    bad.forEach(d => {
-      const tr = t.insertRow();
-      tr.insertCell().textContent = '#' + d.i;
-      tr.insertCell().textContent = d.game;
-      tr.insertCell().appendChild(cardsEl(d.cards));
-      const w = tr.insertCell(); w.className = 'why';
-      w.textContent = d.street + ': you ' + d.you + ', the solver says ' + d.solver + (d.strategy ? ' (' + d.strategy + ')' : '');
-      const nc = tr.insertCell(); nc.textContent = sgn(d.net) + ' BB'; nc.className = d.net > 0 ? 'up' : d.net < 0 ? 'dn' : '';
-      tr.style.cursor = 'pointer'; tr.onclick = () => openIn(tid, d.id);
-    });
-    det.appendChild(t);
-    box.appendChild(det);
+    const section = (key, title, rows, cells) => {
+      if (!rows.length) return;
+      const det = el('details', 'rvBad');
+      det.dataset.key = key;
+      det.appendChild(el('summary', null, title + ' (' + rows.length + ')'));
+      decTable(det, rows.map(d => ({ d: d, r: d._r })), tid, key, cells);
+      box.appendChild(det);
+    };
+    const solverLine = d => d.street + ': you ' + d.you + ', the solver says ' + d.solver + (d.strategy ? ' (' + d.strategy + ')' : '');
+    section('bad', 'Decisions to review — the solver disagreed', ds.filter(d => d.grade === 'incorrect' || d.grade === 'split'),
+      d => [solverLine(d), 'X-ray: ' + xText(d.x)]);
+    section('xbad', 'X-ray mistakes — against the cards they held', ds.filter(d => d.x && d.x.grade === 'incorrect'),
+      d => [d.street + ': you ' + d.you + ' with ' + pc(d.x.eq) + ' against their cards — ' +
+        (d.x.price ? 'the price was ' + pc(d.x.price) + ', ' : '') + 'fair share ' + pc(d.x.fair) + '. X-ray says ' + d.x.label + '.',
+        'Solver: ' + (d.grade === 'none' ? 'not graded — ' + d.why : (d.grade === 'correct' ? '✓ ' : '✗ ') + (d.solver || '') + (d.strategy ? ' (' + d.strategy + ')' : ''))]);
+    section('none', 'Not graded by the solver', ds.filter(d => d.grade === 'none'),
+      d => [d.street + ': you ' + d.you, 'Why: ' + d.why + ' · X-ray: ' + xText(d.x)]);
+    returnTo(box, tid);
   }
 
-  async function solverPass(box, R, tid) {
-    const can = R.rows.filter(r => r.h.hero === R.who && PSSolver.support(r.h.game.key));
-    const out = el('div');
-    box.innerHTML = '';
-    box.appendChild(out);
-    out.textContent = 'asking the solver…';
-    // nothing but no-limit and pot-limit hands: no question for the solver, so no need for it to be up
-    if (can.some(r => !PSSolver.limitOnly(r.h.game.betting))) {
-      const ping = await PSSolver.ping();
-      if (!ping.ok) { out.textContent = 'The HORSE+ solver is not answering at ' + PSSolver.url() + ' (' + ping.why + '). Start it, or set its address on the replayer’s Solver tab.'; return; }
-    }
-    const ds = [];
-    for (let k = 0; k < can.length; k++) {
-      const r = can[k];
-      out.textContent = 'asking the solver… hand ' + (k + 1) + ' of ' + can.length + ' · ' + ds.length + ' decisions so far';
-      let rows;
-      try { rows = await PSSolver.assess(r.h, PSEngine.build(r.h), R.who); } catch (e) { continue; }
-      rows.forEach(d => ds.push({
-        i: r.i, id: r.id, game: r.game, net: r.net, cards: d.heroCards, street: d.streetLabel || d.street,
-        you: d.actualLabel, solver: d.advice.action || '', strategy: d.advice.strategy || '', grade: d.grade, why: d.why,
-        mw: !!(d.advice.perVillain && d.advice.perVillain.length > 1),
-      }));
-    }
-    out.textContent = '';
-    const saved = { v: SCORE_V, at: Date.now(), d: ds };
-    renderScore(out, saved, tid);
-    // a run the solver dropped out of is not worth keeping
-    if (ds.some(d => d.why === 'solver error')) out.appendChild(el('div', 'dim trNote', 'The solver failed on some decisions, so this run was not saved. Check again to fill them in.'));
-    else { try { await PSDB.setMeta(scoreKey(tid), saved); } catch (e) { console.warn('solver score', e); } }
+  /* ---------- from a hand back to the review ---------- */
+  let back = null;     // { tid, list, ei, id }: where a click into the replayer came from
+  function syncBack() {
+    const b = document.getElementById('reviewBack');
+    if (!b) return;
+    const now = global.PSApp && PSApp.loaded();
+    b.hidden = !(back && now && now.tourneys.length === 1 && now.tourneys[0] === back.tid);
+  }
+  function goBack() {
+    if (!back) return;
+    back.scroll = true;
+    PSHome.show('tourneys');
+    PSTourneys.open(back.tid);
+  }
+  /* the scorecard has just been drawn: if we came back from one of its hands, put that row in view */
+  function returnTo(box, tid) {
+    if (!back || !back.scroll || back.tid !== tid) return;
+    const det = back.list && box.querySelector('details[data-key="' + back.list + '"]');
+    if (det) det.open = true;
+    const tr = det && [...det.querySelectorAll('tr')].find(r => r.dataset.back === back.list + '|' + back.id + '|' + back.ei);
+    const target = tr || box;
+    setTimeout(() => {
+      if (!box.isConnected || !back.scroll) return;     // the tournament was drawn again meanwhile: that one scrolls
+      back.scroll = false;
+      target.scrollIntoView({ block: 'center' });
+      if (tr) { tr.classList.add('rvFlash'); setTimeout(() => tr.classList.remove('rvFlash'), 1600); }
+    }, 60);
   }
 
   async function render(box, tid, who, hands, res) {
@@ -342,25 +504,50 @@
     const sum = el('div', 'shNotes lkIns');
     summary(R, res, s).forEach(x => sum.appendChild(el('p', null, x)));
     box.appendChild(sum);
-    if (global.PSSolver && R.rows.some(r => PSSolver.support(r.h.game.key))) {
-      box.appendChild(el('h4', 'sec', 'Solver scorecard'));
+    if (global.PSSolver && gradable(R).length) {
+      const hd = el('h4', 'sec', 'Scorecard — solver and X-ray');
+      hd.id = 'rvScoreHead';
+      box.appendChild(hd);
       const holder = el('div');
-      const b = el('button', 'btn', 'Grade every decision with the solver');
-      b.onclick = () => { b.disabled = true; solverPass(holder, R, tid).then(() => { b.disabled = false; b.textContent = 'Check again'; }); };
-      const saved = await PSDB.getMeta(scoreKey(tid)).catch(() => null);
-      // v1 graded under the old draw brains; they differ only after the last draw.  Before v3, Hold'em came from
-      // time-limited solves.  Before v4, the draw brains had not re-solved the betting with one draw left onwards
-      const DRAWN = ['2-7 Triple Draw', 'A-5 Triple Draw', 'Badugi'], STUDS = ['Razz', 'Stud Hi', 'Stud Hi/Lo'];
-      const old = d => saved.v === 1 && /^After 3rd/.test(d.street) || d.grade !== 'none'
-        && (saved.v < 3 && d.game === "Hold'em" || saved.v < 4 && DRAWN.includes(d.game)
-          || saved.v < 5 && d.game === 'A-5 Triple Draw'
-          || saved.v < 6 && (d.game === '2-7 Triple Draw' || d.game === 'Badugi')
-          // before v7 multiway stud came from the old Deduction Engine; old cards don't say which were multiway
-          || saved.v < 7 && STUDS.includes(d.game));
-      const fresh = saved && (saved.v === SCORE_V || !saved.d.some(old));
-      if (fresh) { renderScore(holder, saved, tid); b.textContent = 'Check again'; }
+      const bar = el('div', 'rvBtns');
+      const go = el('button', 'btn'), redo = el('button', 'btn', 'Regrade everything');
+      redo.title = 'Ask the solver again about every hand — each old grade stands until its new one is in';
+      const label = saved => {
+        const can = gradable(R), left = can.filter(r => needs(saved.hands[r.id]) === 'solver').length;
+        const any = can.some(r => saved.hands[r.id]);
+        go.textContent = !any ? 'Grade every decision' : left ? 'Finish grading (' + left + ' hand' + (left === 1 ? '' : 's') + ' left)' : 'Up to date';
+        go.disabled = !!any && !left;
+        go.className = 'btn' + (left ? ' primary' : '');
+        redo.hidden = !any;
+      };
+      const run = all => {
+        go.disabled = redo.disabled = true;
+        solverPass(holder, R, tid, all).then(async () => { redo.disabled = false; label(await loadScore(tid)); });
+      };
+      go.onclick = () => run(false);
+      redo.onclick = () => { if (confirm('Regrade every decision in this tournament with the solver? Each hand keeps its old grade until the new one is in.')) run(true); };
+      bar.appendChild(go); bar.appendChild(redo);
+      const saved = await loadScore(tid);
+      const can = gradable(R);
+      if (can.some(r => saved.hands[r.id])) {
+        // grades from before the X-ray grade: add it now — no solver needed
+        const add = can.filter(r => needs(saved.hands[r.id]) === 'xray');
+        if (add.length && global.PSXray) {
+          const note = el('div', 'dim trNote');
+          holder.appendChild(note);
+          for (let k = 0; k < add.length; k++) {
+            note.textContent = 'adding the X-ray grade… hand ' + (k + 1) + ' of ' + add.length;
+            await new Promise(ok => setTimeout(ok, 0));          // let the page breathe between hands
+            try { addXray(saved.hands[add[k].id], add[k], who); } catch (e) { console.warn('xray', add[k].id, e); }
+          }
+          note.remove();
+          await saveScore(tid, saved);
+        }
+        renderScore(holder, saved, R, tid);
+      }
+      label(saved);
       box.appendChild(holder);
-      box.appendChild(b);
+      box.appendChild(bar);
     }
     stackChart(box, R, tid);
     list(box, 'Key mistakes — money in bad with cards to come', R.mistakes, tid);
@@ -372,5 +559,5 @@
     return R;
   }
 
-  global.PSReview = { analyze, summary, render, openIn };
+  global.PSReview = { analyze, summary, render, openIn, syncBack, goBack };
 })(typeof window !== 'undefined' ? window : globalThis);

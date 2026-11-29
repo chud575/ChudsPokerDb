@@ -334,6 +334,7 @@
      whole library) into the replayer, and "Results" goes to the tournament the
      current hand belongs to in the Tournament Overview. */
   async function fillLoader() {
+    if (global.PSReview) PSReview.syncBack();
     const sel = $('#fTourney');
     if (!sel || !libOk) { if (sel) sel.style.display = 'none'; return; }
     const ts = (await PSDB.allTourneys()).sort((a, b) => b.last - a.last);
@@ -992,6 +993,7 @@
     $('#meWho').onchange = e => { try { localStorage.setItem(ME_KEY, e.target.value); } catch (x) { } openPlayer(e.target.value, true); };
     $('#fTourney').onchange = e => { const v = e.target.value; if (v === 'library') openLibrary(); else if (/^cash:/.test(v)) PSCash.replayById(v.slice(5)); else if (v) openTourney(v); };
     $('#tourBtn').onclick = resultsForCurrent;
+    $('#reviewBack').onclick = () => { if (global.PSReview) PSReview.goBack(); };
     $('#libBackup').onclick = backup;
     $('#libHud').onclick = exportHud;
     $('#libRestore').onchange = e => { restore(e.target.files[0]); e.target.value = ''; };
