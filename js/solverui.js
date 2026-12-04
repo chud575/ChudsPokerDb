@@ -310,7 +310,7 @@
       const sr = oldRows && oldRows.find(r => r.ei === sp.ei);
       let g = null, why = '', said = '', p = null;
       if (lr) { g = lr.grade; why = lr.why || ''; said = [lr.advice.action, lr.advice.strategy].filter(Boolean).join(' · '); p = PSSolver.shareOf(lr); }
-      else if (sr && sr.why !== 'solver error') { g = sr.grade; why = sr.why || ''; said = [sr.solver, sr.strategy].filter(Boolean).join(' · '); p = sr.p != null ? sr.p : null; }
+      else if (sr && sr.why !== 'solver error') { g = sr.grade; why = sr.why || ''; said = [sr.solver, sr.strategy].filter(Boolean).join(' · '); p = PSReview.pOf ? PSReview.pOf(sr) : sr.p; if (p === undefined) p = null; }
       const x = o.xray[k];
       if (!g && !(x && x.grade !== 'none')) return;
       const word = g ? gradeWord(g, p) : null;

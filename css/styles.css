@@ -250,6 +250,8 @@ body.twocolor .card.d{color:#d1273b} body.twocolor .card.c{color:#15181d}
 .lgTag.blunder{background:rgba(255,93,93,.2);color:#ff8585}
 .lgTag.mid{background:rgba(201,180,88,.16);color:#dccb7a}
 .lgTag.none{background:rgba(120,135,160,.14);color:#8b9ab0;font-weight:500}
+.kpi.blunder b{color:#ff8585}
+.rvScore td.blunderN{color:#ff8585;font-weight:600}
 .lgTag.x{margin-left:4px;font-weight:500;opacity:.85}
 .infoTable{width:100%;border-collapse:collapse}
 .infoTable td{padding:2px 4px;border-bottom:1px solid #1e2530;vertical-align:top}
@@ -619,8 +621,8 @@ body.view-mist #viewMist{display:grid;grid-template-columns:400px 1fr;height:cal
 .toRow{padding:6px 10px;border-bottom:1px solid #1b222c;cursor:pointer}
 .toRow:hover{background:#1b222c}
 .toRow.sel{background:#15263a;box-shadow:inset 3px 0 0 var(--accent)}
-.toRow.ov{display:flex;gap:8px;align-items:baseline}
-.toRow.ov b{flex:1}
+.toRow.ov,.toRow.jd{display:flex;gap:8px;align-items:baseline}
+.toRow.ov b,.toRow.jd b{flex:1}
 .toRow .l1{display:flex;gap:8px;align-items:baseline}
 .toRow .l1 b{flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toRow .fin{font-size:11px;color:var(--dim2);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -998,3 +1000,31 @@ body.presenting #tendRead{display:none}
   #controls .speed{display:none}
   .ctl{padding:7px 10px}
 }
+
+/* the Final judgement */
+.jdBtn{margin-left:12px;vertical-align:2px;font-size:12px}
+.jdBar{margin-top:4px}
+.jdMissing{margin:-4px 0 12px;font-size:12px}
+.jdMissing summary{cursor:pointer;color:#e6d38a}
+.jdMissing>.dim{margin:6px 0 4px}
+.jdMissList{display:flex;flex-direction:column;max-height:260px;overflow:auto;border:1px solid rgba(255,255,255,.08);border-radius:6px}
+.jdMissRow{display:grid;grid-template-columns:70px 1fr auto;gap:10px;padding:5px 10px;cursor:pointer;border-top:1px solid rgba(255,255,255,.05)}
+.jdMissRow:first-child{border-top:0}
+.jdMissRow:hover{background:rgba(255,255,255,.05)}
+@media (max-width:640px){.jdMissRow{grid-template-columns:60px 1fr}.jdMissRow>span:last-child{display:none}}
+.jdGrade{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;border:1px solid #4a3f22;border-radius:8px;background:rgba(230,211,138,.05)}
+.jdVerdict{display:flex;gap:20px;align-items:flex-start;margin:14px 0 12px;padding:16px 18px;border:1px solid #2c3a50;border-radius:10px;background:#141d2b}
+.jdLetter{flex:none;width:92px;height:92px;border-radius:14px;display:flex;align-items:center;justify-content:center;font:800 46px/1 -apple-system,system-ui,sans-serif;background:#1f2a3c;color:#cbd6e4}
+.jdText{min-width:0}
+.jdHead{font:700 12px/1.4 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7fd0ff;margin-bottom:4px}
+.jdText p{margin:4px 0;color:#cbd6e4;line-height:1.45}
+.jdText p.jdLine{font-size:16px;color:#fff;font-weight:600}
+.jdLetter.gA,.jdChip.gA{background:rgba(76,195,138,.18);color:#6fdca6}
+.jdLetter.gB,.jdChip.gB{background:rgba(110,170,255,.18);color:#8fbcff}
+.jdLetter.gC,.jdChip.gC{background:rgba(224,164,60,.18);color:#f0bd62}
+.jdLetter.gD,.jdChip.gD,.jdLetter.gF,.jdChip.gF{background:rgba(255,93,93,.18);color:#ff8585}
+.jdChip{display:inline-block;min-width:30px;text-align:center;padding:1px 8px;border-radius:9px;font-weight:700}
+.jdCard td:first-child{font-weight:600;white-space:nowrap}
+.jdCard td.dim{font-size:12px}
+.jdLeaks p{margin:4px 0}
+@media (max-width:640px){.jdVerdict{flex-direction:column;gap:10px}.jdLetter{width:64px;height:64px;font-size:32px}.jdCard th:nth-child(n+4),.jdCard td:nth-child(n+4){display:none}.jdCard td{white-space:normal}}

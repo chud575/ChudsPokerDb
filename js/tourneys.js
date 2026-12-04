@@ -18,6 +18,7 @@
   let acctCounts = {};      // account -> tournaments it appears in
   let handTids = new Set(); // tournaments with hand histories in the library
   let current = null;       // open tournament id, or null for the overview
+  let judging = false;      // the Final judgement is showing (current is null)
   let rawMode = false;
 
   const ACCT_KEY = 'psreplayer.tourneyAccount';
@@ -226,7 +227,7 @@
       }
     }
     renderList();
-    if (current && list.some(t => t.id === current)) open(current); else overview();
+    if (current && list.some(t => t.id === current)) open(current); else if (judging) judge(); else overview();
   }
 
   function filtered() {
@@ -249,6 +250,13 @@
     ov.appendChild(el('span', 'dim', list.length + ' tournaments'));
     ov.onclick = () => overview();
     box.appendChild(ov);
+    if (global.PSJudge) {
+      const jd = el('div', 'toRow jd' + (!current && judging ? ' sel' : ''));
+      jd.appendChild(el('b', null, '⚖ Final judgement'));
+      jd.appendChild(el('span', 'dim', 'your play, graded'));
+      jd.onclick = () => judge();
+      box.appendChild(jd);
+    }
     if (tourFltOn()) {                   // the overview's filters apply here too
       const fm = el('div', 'plMeta toFltNote');
       fm.appendChild(el('span', null, 'filtered: ' + list.filter(passes).length + ' of ' + list.length));
@@ -328,19 +336,26 @@
   }
 
   const markSel = () => document.querySelectorAll('#toList .toRow').forEach(r => {
-    const on = current ? r.dataset.id === current : r.classList.contains('ov');
+    const on = current ? r.dataset.id === current : r.classList.contains(judging ? 'jd' : 'ov');
     r.classList.toggle('sel', on);
     if (on && current) r.scrollIntoView({ block: 'nearest' });
   });
 
   /* ---------- your record across all of them ---------- */
   function overview() {
-    current = null; markSel();
+    current = null; judging = false; markSel();
     const pane = $('#toDetail');
     pane.innerHTML = '';
     pane.scrollTop = 0;
     PSHome.ensurePerf().then(db => {
-      pane.appendChild(el('h3', null, 'Tournament Overview — ' + (acct || 'no account')));
+      const h3 = el('h3', null, 'Tournament Overview — ' + (acct || 'no account'));
+      if (global.PSJudge && list.length) {
+        const jb = el('button', 'btn primary jdBtn', '⚖ Final judgement');
+        jb.title = 'Every tournament these filters keep, reviewed as one: a report card for your play';
+        jb.onclick = () => judge();
+        h3.appendChild(jb);
+      }
+      pane.appendChild(h3);
       if (list.length) pane.appendChild(filterBar());
       const body = el('div', 'ovBody');
       pane.appendChild(body);
@@ -351,6 +366,7 @@
   function setFilter(next) {
     flt = next; saveFlt();
     renderList();
+    if (!current && judging) { judge(); return; }
     if (!current) {
       const body = document.querySelector('#toDetail .ovBody');
       const bar = document.querySelector('#toDetail .fltBar');
@@ -478,6 +494,58 @@
       }
       regulars(pane, db, field);
     }
+  }
+
+  /* ---------- the Final judgement: every tournament the filters keep, reviewed as one ---------- */
+  async function judgeSet() {
+    const fl = list.filter(passes);
+    const have = new Set(all.map(t => t.id));
+    const out = fl.filter(t => handTids.has(t.id)).map(t => ({ id: t.id, event: t.event, start: t.start || t.end, hero: (t.hero && t.hero.name) || acct }));
+    // hand histories with no tournament history imported for them: only the game and date filters can apply
+    let extra = 0;
+    if (!(flt.minBuy !== '' || flt.maxBuy !== '' || flt.type || flt.result || flt.multOn)) {
+      const [a, b] = dateWindow();
+      (await PSDB.allTourneys()).forEach(r => {
+        if (have.has(r.id) || r.hero !== acct) return;
+        const ev = r.mixed || Object.keys(r.games).sort((x, y) => r.games[y] - r.games[x])[0] || '';
+        if (!gameOk(ev, flt.game) || r.first < a || r.first > b) return;
+        out.push({ id: r.id, event: ev, start: r.first, hero: r.hero });
+        extra++;
+      });
+    }
+    out.sort((x, y) => x.start - y.start);
+    // money, from the summaries of the tournaments in range
+    let money = null;
+    const db = PSHome.perfCache();
+    if (db && db[acct]) {
+      const keep = new Set(out.map(t => t.id)), ev = {};
+      for (const id in db[acct].events) if (keep.has(id)) ev[id] = db[acct].events[id];
+      if (Object.keys(ev).length) money = PSTSum.aggregate(Object.assign({}, db[acct], { events: ev }));
+    }
+    // the ones the filters keep that have no hand histories in the library
+    const missing = fl.filter(t => !handTids.has(t.id)).map(t => {
+      const mine = youIn(t), best = mine.length ? Math.min(...mine.map(r => r.place)) : null;
+      return { id: t.id, event: t.event, start: t.start || t.end, entries: t.entries, place: best ? PSTSum.ord(best) : '' };
+    }).sort((x, y) => (y.start || 0) - (x.start || 0));
+    return { tourneys: out, matched: fl.length + extra, missing: missing, money: money };
+  }
+  function judge() {
+    current = null; judging = true;
+    if (!document.querySelector('#toList .toRow.jd')) renderList();
+    markSel();
+    const pane = $('#toDetail');
+    pane.innerHTML = '';
+    pane.scrollTop = 0;
+    const h3 = el('h3', null, '⚖ Final judgement — ' + (acct || 'no account'));
+    const ob = el('button', 'btn jdBtn', '◂ Overview');
+    ob.onclick = () => overview();
+    h3.appendChild(ob);
+    pane.appendChild(h3);
+    if (list.length) pane.appendChild(filterBar());
+    const body = el('div', 'ovBody jdBody');
+    pane.appendChild(body);
+    PSHome.ensurePerf().then(judgeSet).then(o => PSJudge.render(body, Object.assign({ acct: acct }, o)))
+      .catch(e => { console.warn('judgement', e); body.appendChild(el('div', 'empty warn', 'The judgement could not be worked out: ' + e.message)); });
   }
 
   /* how the results change with what it cost to get in: every tournament you
@@ -803,7 +871,7 @@
 
   /* ---------- one tournament, as PokerStars printed it ---------- */
   function open(id) {
-    current = id;                       // render() reopens it once the list has loaded
+    current = id; judging = false;                       // render() reopens it once the list has loaded
     if (!list.some(x => x.id === id)) {
       const t0 = all.find(x => x.id === id);
       const other = t0 && Object.keys(acctCounts).find(n => n !== acct && plays(t0, n));
@@ -972,5 +1040,5 @@
     };
   }
 
-  global.PSTourneys = { init, render, open, overview, campaignBox, campaignSection, sortable };
+  global.PSTourneys = { init, render, open, overview, judge, campaignBox, campaignSection, sortable };
 })(window);

@@ -655,7 +655,10 @@ folded). Each hand gets one tag and one sentence, and opens in the replayer insi
 
 * **Solver** — the HORSE+ solver's read of what you could see (limit Razz, Stud, Stud Hi/Lo, Hold'em,
   Omaha Hi/Lo and the triple draws). Correct is its top play, or a play it makes at least 25% of the
-  time.
+  time. A **blunder** is an incorrect play the solver itself makes under 5% of the time (the Mistake
+  rate page's "big" mistake); the scorecard counts them overall and per street. Grades saved before
+  blunders were tracked are read back from the saved strategy text; a multiway grade from then has no
+  such text and is not counted either way until you press Regrade everything.
 * **X-ray** — as if you could see through their cards. Wherever every opponent still in at a decision
   later showed down, your equity at that moment is worked out against the exact hands they held (the
   cards still to come dealt at random), and the play is scored on that alone: call when equity beats
@@ -665,7 +668,7 @@ folded). Each hand gets one tag and one sentence, and opens in the replayer insi
   themselves. The scorecard also shows the solver's score on just the decisions X-ray could grade, for
   a like-for-like comparison.
 
-Under the score table are three lists: **Decisions to review** (the solver disagreed, with the X-ray
+Under the score table are four lists: **Blunders** (rarest play first), **Decisions to review** (the solver disagreed, with the X-ray
 verdict beside it), **X-ray mistakes** (your equity, the price and the fair share), and **Not graded by
 the solver** (each spot and why). Click any row to open that hand at that tournament; **◂ Review** at
 the top of the replayer brings you back to the same row.
@@ -873,6 +876,37 @@ How the numbers are counted:
   players' knockout winnings are not in their records.
 * A villain's record covers only the tournaments you were in.
 
+### Final judgement
+
+**⚖ Final judgement** (under Overview on the left, or the button beside the Overview's title) reviews
+every tournament the Overview's filters keep as one, and grades your play. The filters are the
+Overview's own (game or event, dates, buy-in, type, result, cost of entry), plus **Hands of**, which
+counts only one game's hands, so the Stud Hi/Lo rounds of HORSE count toward a Stud Hi/Lo judgement.
+Tournaments with hand histories but no imported tournament history are included when only the game
+and date filters are set.
+Tournaments the filters keep whose hand histories were never imported (results only) cannot be
+judged; a line under the filters counts them and opens to a list of them, each one click from its
+tournament page.
+
+* **The verdict**: one letter grade, a sentence, the leak to fix first, your strongest spot, and the
+  luck over the stretch with your luck-adjusted BB per 100.
+* **The report card**: Decisions (solver score, 45%), Blunders per 100 decisions (20%), X-ray (20%)
+  and Hand selection (share of the EV-rated starting hands you played that were below their fair
+  share, 15%), each on fixed bands listed under "How the grade is worked out", so one judgement can
+  be held against a later one. A part with fewer than 30 decisions or hands behind it is left out.
+  Luck and money are shown beside the grade and never counted in it.
+* **Where the decisions go wrong**: your misses sorted into too passive, too aggressive, folding too
+  much and calling too much, with where each happens; blunders by game; the weakest and strongest
+  game-and-street spots (20+ decisions). In Hold'em the solver nearly always names one play outright,
+  so almost every miss there is a blunder; the page says so when it happens.
+* **How it went**: result and luck in BB, showdown and non-showdown, money in bad and value bets
+  (hindsight), all-ins, bad beats, hands played, and the money from the tournament histories.
+* **Tournament by tournament** (sortable) and the **scorecard** over all of them, the same table and
+  lists a single tournament shows (lists capped at 150 rows). Click a decision to open it; the
+  replayer's **◂ Final judgement** button brings you back to it.
+* **Grade the rest** asks the solver about every ungraded hand in range, one hand at a time, saving
+  each as it finishes; **Stop** keeps what is done.
+
 ### Knockout (bounty) tournaments
 
 A tournament whose buy-in has three parts — `$20.90/$21.00/$2.10` is prize pool / bounty / fee — or
@@ -1028,6 +1062,7 @@ js/starthands.js starting-hand names for every game, their results, and the Star
 js/luck.js      skill vs luck: equity at the all-in / before the last card, side pots, luck per hand
 js/review.js    the tournament review: key hands tagged, stack graph, solver + X-ray scorecard
 js/xray.js      X-ray grade: each decision against the cards the opponents turned out to hold
+js/judgement.js the Final judgement: every tournament in range reviewed as one, with a graded report card
 js/luckui.js    the Skill vs luck screen and the summary box on a tournament's page
 js/tendency.js  % Tendencies: reads shown hands at the moment of each action as bluff, semi-bluff, medium or very strong
 js/tendui.js    the % Tendencies screen and the one-line read in the replayer
