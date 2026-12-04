@@ -368,24 +368,45 @@
     return reads.length ? Math.max.apply(null, reads) : null;
   }
 
+  /* one spot and the solver's answer -> the graded row, for the play in s.actual */
+  function rowOf(s, a) {
+    const row = Object.assign({}, s, { advice: a });
+    if (a.rde) verdictMulti(s.actual, a.perVillain);     // marks each villain's read for display
+    row.verdict = a.rde ? verdict(s.actual, a.action, a.classProbs)
+      : a.perVillain ? verdictMulti(s.actual, a.perVillain)
+      : a.drawCount != null ? (s.drawn === a.drawCount ? 'match' : 'differs')
+      : a.action ? verdict(s.actual, a.action, a.classProbs) : null;
+    Object.assign(row, grade(row));
+    return row;
+  }
+
   async function assess(hand, steps, heroName, onEach, known) {
     const list = spots(hand, steps, heroName, known);
     const lim = limitOnly(hand.game.betting) || noBoards(hand);
     const out = [];
     for (const s of list) {
-      const a = lim ? { skipped: lim } : await advise(s);
-      const row = Object.assign({}, s, { advice: a });
-      if (a.rde) verdictMulti(s.actual, a.perVillain);     // marks each villain's read for display
-      row.verdict = a.rde ? verdict(s.actual, a.action, a.classProbs)
-        : a.perVillain ? verdictMulti(s.actual, a.perVillain)
-        : a.drawCount != null ? (s.drawn === a.drawCount ? 'match' : 'differs')
-        : a.action ? verdict(s.actual, a.action, a.classProbs) : null;
-      Object.assign(row, grade(row));
+      const row = rowOf(s, lim ? { skipped: lim } : await advise(s));
       out.push(row);
       if (onEach) onEach(row, out.length, list.length);
     }
     return out;
   }
 
-  global.PSSolver = { url, setUrl, ping, support, limitOnly, noBoards, spots, advise, assess, verdict, shareOf, norm, GAMES, DEF };
+  /* one spot of a hand, asked on its own (the trainer) */
+  async function assessOne(hand, s) {
+    const lim = limitOnly(hand.game.betting) || noBoards(hand);
+    return rowOf(s, lim ? { skipped: lim } : await advise(s));
+  }
+
+  /* the same answer, graded for a different play: actual is a verb ('fold', 'call', 'raise', 'bringin')
+     or, for a draw, 'pat' / 'draw N' with drawn = N.  -> the row with grade, why and p (the solver's share) */
+  function regrade(row, actual, drawn) {
+    const a = Object.assign({}, row.advice || {});
+    if (a.perVillain) a.perVillain = a.perVillain.map(v => Object.assign({}, v));   // the original's per-villain marks stay put
+    const r = rowOf(Object.assign({}, row, { actual: actual, drawn: drawn == null ? row.drawn : drawn }), a);
+    r.p = r.advice.drawCount != null ? null : shareOf(r);
+    return r;
+  }
+
+  global.PSSolver = { url, setUrl, ping, support, limitOnly, noBoards, spots, advise, assess, assessOne, regrade, classesOf, verdict, shareOf, norm, GAMES, DEF };
 })(window);

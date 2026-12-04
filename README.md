@@ -907,6 +907,39 @@ tournament page.
 * **Grade the rest** asks the solver about every ungraded hand in range, one hand at a time, saving
   each as it finishes; **Stop** keeps what is done.
 
+### Training
+
+**🎯 Start training** on the Final judgement page deals the hands its filters keep again, one decision
+at a time. The replayer goes into training mode: no hand list, no step controls or keys, no equity,
+no X-ray, and the action log stops at the present, so only what you could have seen at the table shows.
+At each of your decisions you pick a play (fold, check, call, bet, raise, bring in, complete; in the
+draw games you click the cards to throw). The solver grades it the way the scorecard does, and the hand
+plays on as it really went.
+
+What to train on:
+
+* **Whole hands, every hand in range**: each hand from the start, every decision you made.
+* **Whole hands, the ones where you went wrong**: only hands with a decision the solver graded wrong.
+* **Your blunders / your mistakes, spot by spot**: straight to each of those decisions, with the action
+  to that point shown.
+* **Your biggest leak**: each spot of the leak the verdict names first (too passive, folding too much…).
+
+Pick how many (10, 25, 50 or all) and the order (random or oldest first). The spot drills can **mix in
+as many spots you got right**, from the same game and street, so the answer is not always "the other
+play".
+
+Each answer shows the grade (✓ correct, ✗ mistake, ‼ blunder), the solver's play and mix, how often it
+makes yours, what you did at the table and how that was graded, and the X-ray read where their cards
+were shown. The grade comes from the saved scorecard when the hand was graded heads-up, otherwise from
+the solver asked live (the next hand is asked for while you play this one). If the solver cannot be
+reached the decision is shown ungraded.
+
+At the end: your score (a letter from 10 graded decisions up, on the judgement's bands), set against how
+you played the same decisions at the table: how many you fixed and how many you got wrong that you had
+played right. Blunders and the X-ray score follow, then the misses (click one to open the hand) and
+**Drill these again**. The last sessions are listed on the training panel. Leaving the replayer ends a
+session; **End session** ends it and keeps the score.
+
 ### Knockout (bounty) tournaments
 
 A tournament whose buy-in has three parts — `$20.90/$21.00/$2.10` is prize pool / bounty / fee — or
@@ -1063,6 +1096,7 @@ js/luck.js      skill vs luck: equity at the all-in / before the last card, side
 js/review.js    the tournament review: key hands tagged, stack graph, solver + X-ray scorecard
 js/xray.js      X-ray grade: each decision against the cards the opponents turned out to hold
 js/judgement.js the Final judgement: every tournament in range reviewed as one, with a graded report card
+js/trainer.js   Training: your hands dealt again, a decision at a time, graded by the solver
 js/luckui.js    the Skill vs luck screen and the summary box on a tournament's page
 js/tendency.js  % Tendencies: reads shown hands at the moment of each action as bluff, semi-bluff, medium or very strong
 js/tendui.js    the % Tendencies screen and the one-line read in the replayer

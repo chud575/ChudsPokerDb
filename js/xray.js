@@ -129,6 +129,7 @@
       return {
         ei: s.ei, grade: ok.has(played) ? 'correct' : 'incorrect', eq: eq, best: best, bestLabel: label,
         price: C > 0 ? C / (P + C) : 0, fair: 1 / np, np: np,
+        ok: [...ok],   // the plays that count as right at this equity (the trainer grades any play against them)
       };
     });
   }

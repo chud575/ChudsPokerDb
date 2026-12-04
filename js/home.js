@@ -32,6 +32,7 @@
 
   function show(v) {
     if (v !== view || !shown) track(v);
+    if (v !== 'replayer' && global.PSTrain && PSTrain.active()) PSTrain.leave();   // leaving the table ends a training session
     view = v;
     if (document.scrollingElement) document.scrollingElement.scrollLeft = 0;
     document.body.className = document.body.className.replace(/\bview-\w+/g, '').trim() + ' view-' + v;

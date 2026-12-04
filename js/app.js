@@ -430,7 +430,7 @@
     const sims = +$('#eqSims').value;
     // Equity switched off is a deliberate one-time layout change; a step with
     // nothing to show keeps its row so the table never resizes mid-replay.
-    if (!sims || cur < 0) { box.classList.remove('on'); return; }
+    if (!sims || cur < 0 || document.body.classList.contains('training')) { box.classList.remove('on'); return; }   // training: no equity hints
     box.classList.add('on');
     const h = HANDS[cur], st = steps[si], xray = $('#xray').checked;
     let sp = null;
@@ -993,6 +993,7 @@
 
   document.addEventListener('keydown', e => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (document.body.classList.contains('training')) return;     // the trainer owns the keys: no peeking ahead
     switch (e.key) {
       case 'ArrowRight': e.shiftKey ? stepStreet(1) : go(si + 1); e.preventDefault(); break;
       case 'ArrowLeft':  e.shiftKey ? stepStreet(-1) : go(si - 1); e.preventDefault(); break;

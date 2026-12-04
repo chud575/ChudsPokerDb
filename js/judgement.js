@@ -295,6 +295,17 @@
     v.appendChild(vt);
     box.appendChild(v);
 
+    // ---- training: these hands dealt again, a decision at a time
+    if (global.PSTrain) {
+      const tb = el('div', 'jdTrain');
+      const go = el('button', 'btn primary', '🎯 Start training');
+      go.title = 'Play these hands again, decision by decision, graded by the solver';
+      tb.appendChild(go);
+      tb.appendChild(el('span', 'dim', 'Play these hands again, a decision at a time, or drill your mistakes and blunders spot by spot.'));
+      go.onclick = () => PSTrain.setup(tb, { set: set, ds: ds, kindOf: kindOf, KIND: KIND, home: 'judge' });
+      box.appendChild(tb);
+    }
+
     if (parts.length) {
       const t = el('table', 'tbl stats jdCard');
       const hr = t.createTHead().insertRow();
@@ -438,5 +449,5 @@
     if (box.isConnected) render(box, opts);
   }
 
-  global.PSJudge = { render, BANDS };
+  global.PSJudge = { render, BANDS, LETTERS };
 })(window);
